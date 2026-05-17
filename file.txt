@@ -1,0 +1,275 @@
+────────────────────────────────────────
+FILE: package.json
+────────────────────────────────────────
+{
+  "name": "relay-mvp",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "next": "14.1.0"
+  }
+}
+
+────────────────────────────────────────
+FILE: next.config.js
+────────────────────────────────────────
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: false,
+};
+
+module.exports = nextConfig;
+
+────────────────────────────────────────
+FILE: README.md
+────────────────────────────────────────
+# Relay MVP
+
+Svenskt MVP för tekniker: ladda upp video/ljud → transkribering → sammanfattning → verifierat flöde.
+
+## Installera
+npm install
+
+## Kör lokalt
+npm run dev
+
+## Bygg
+npm run build
+
+## Deploy
+Deploya via Vercel. Lägg in alla miljövariabler i Vercel Dashboard.
+
+────────────────────────────────────────
+FILE: .env.local (CREATE THIS MANUALLY, DO NOT COMMIT)
+────────────────────────────────────────
+NEXT_PUBLIC_SUPABASE_URL=YOUR_URL
+NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_KEY
+OPENAI_KEY=YOUR_OPENAI_KEY
+ASSEMBLYAI_KEY=YOUR_ASSEMBLYAI_KEY
+APP_URL=[localhost](http://localhost:3000)
+
+────────────────────────────────────────
+FOLDER: lib/
+FILE: lib/supabase.ts
+────────────────────────────────────────
+import { createClient } from "@supabase/supabase-js";
+
+export const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+────────────────────────────────────────
+FOLDER: components/
+FILE: components/PostCard.tsx
+────────────────────────────────────────
+export default function PostCard({ post }) {
+  return (
+    <a href={`/post/${post.id}`} className="block border p-4 rounded mb-3 shadow-sm">
+      <h2 className="font-bold">{post.title}</h2>
+      <p className="text-sm text-gray-600">
+        {post.summary ? post.summary.slice(0, 120) : "Ingen sammanfattning än..."}...
+      </p>
+    </a>
+  );
+}
+
+────────────────────────────────────────
+FOLDER: pages/
+FILE: pages/index.tsx
+────────────────────────────────────────
+import { supabase } from "../lib/supabase";
+import PostCard from "../components/PostCard";
+
+export default async function Home() {
+  const { data: posts } = await supabase
+    .from("posts")
+    .select("*")
+    .eq("status", "verified")
+    .order("inserted_at", { ascending: false });
+
+  return (
+    <main className="p-6 max-w-xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">Verifierade guider</h1>
+      {posts?.map((p: any) => <PostCard key={p.id} post={p} />)}
+    </main>
+  );
+}
+
+────────────────────────────────────────
+FILE: pages/create.tsx
+────────────────────────────────────────
+"use client";
+
+import { useState } from "react";
+import { supabase } from "../lib/supabase";
+
+export default function Create() {
+  const [file, setFile] = useState<any>();
+  const [title, setTitle] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit() {
+    setLoading(true);
+
+    const { data: upload } = await supabase.storage
+      .from("media")
+      .upload(`${Date.now()}-${file.name}`, file);
+
+    const mediaUrl = supabase.storage.from("media").getPublicUrl(upload?.path!).data.publicUrl;
+
+    const { data: post } = await supabase
+      .from("posts")
+      .insert({
+        title,
+        media_url: mediaUrl,
+        status: "pending",
+      })
+      .select()
+      .single();
+
+    await fetch("/api/transcribe", {
+      method: "POST",
+      body: JSON.stringify({ postId: post.id, mediaUrl }),
+    });
+
+    setLoading(false);
+    window.location.href = "/";
+  }
+
+  return (
+    <main className="p-6 max-w-xl mx-auto">
+      <h1 className="text-xl font-bold mb-4">Skapa inlägg</h1>
+
+      <input
+        className="border p-2 w-full my-3"
+        placeholder="Titel (t.ex. F38 på ABB – lösning)"
+        onChange={(e) => setTitle(e.target.value)}
+      />
+
+      <input className="my-3" type="file" onChange={(e) => setFile(e.target.files?.[0])} />
+
+      <button
+        onClick={handleSubmit}
+        className="bg-blue-600 text-white px-4 py-2 rounded"
+      >
+        {loading ? "Bearbetar..." : "Ladda upp"}
+      </button>
+    </main>
+  );
+}
+
+────────────────────────────────────────
+FOLDER: pages/post/
+FILE: pages/post/[id].tsx
+────────────────────────────────────────
+import { supabase } from "../../../lib/supabase";
+
+export default async function PostPage({ params }) {
+  const { data: post } = await supabase
+    .from("posts")
+    .select("*")
+    .eq("id", params.id)
+    .single();
+
+  if (!post) return <div>Inlägg hittades ej</div>;
+
+  return (
+    <main className="p-6 max-w-xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">{post.title}</h1>
+
+      <video className="w-full rounded mb-4" controls src={post.media_url} />
+
+      <h2 className="font-bold mt-4 mb-1">Sammanfattning</h2>
+      <p className="whitespace-pre-wrap">{post.summary || "Bearbetas..."}</p>
+
+      <h2 className="font-bold mt-6 mb-1">Transkription</h2>
+      <p className="whitespace-pre-wrap text-gray-600 text-sm">
+        {post.transcript || "Transkriberas..."}
+      </p>
+    </main>
+  );
+}
+
+────────────────────────────────────────
+FOLDER: pages/api/
+FILE: pages/api/transcribe.ts
+────────────────────────────────────────
+import { supabase } from "../../lib/supabase";
+
+export async function POST(req: Request) {
+  const { postId, mediaUrl } = await req.json();
+
+  const trans = await fetch("[api.assemblyai.com](https://api.assemblyai.com/v2/transcript)", {
+    method: "POST",
+    headers: {
+      "Authorization": process.env.ASSEMBLYAI_KEY!,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ audio_url: mediaUrl }),
+  });
+
+  const result = await trans.json();
+
+  await supabase
+    .from("posts")
+    .update({ transcript: result.text })
+    .eq("id", postId);
+
+  await fetch(process.env.APP_URL + "/api/summarize", {
+    method: "POST",
+    body: JSON.stringify({ postId, transcript: result.text }),
+  });
+
+  return Response.json({ ok: true });
+}
+
+────────────────────────────────────────
+FILE: pages/api/summarize.ts
+────────────────────────────────────────
+import { supabase } from "../../lib/supabase";
+
+export async function POST(req: Request) {
+  const { postId, transcript } = await req.json();
+
+  const gpt = await fetch("[api.openai.com](https://api.openai.com/v1/chat/completions)", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${process.env.OPENAI_KEY!}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4-turbo",
+      messages: [
+        {
+          role: "system",
+          content:
+            "Sammanfatta instruktionerna i tydliga steg-för-steg på svenska. Fokusera på säkerhet.",
+        },
+        { role: "user", content: transcript },
+      ],
+    }),
+  });
+
+  const data = await gpt.json();
+  const summary = data.choices[0].message.content;
+
+  await supabase
+    .from("posts")
+    .update({ summary, status: "pending_review" })
+    .eq("id", postId);
+
+  return Response.json({ ok: true });
+}
+
+────────────────────────────────────────
+END OF REPO
+────────────────────────────────────────

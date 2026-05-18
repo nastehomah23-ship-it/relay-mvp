@@ -1,0 +1,25 @@
+import { supabase } from "../../lib/supabase";
+
+export async function POST(req: Request) {
+  const { postId, mediaUrl } = await req.json();
+
+  const transRes = await fetch("[api.assemblyai.com](https://api.assemblyai.com/v2/transcript)", {
+    method: "POST",
+    headers: {
+      "Authorization": process.env.ASSEMBLYAI_KEY!,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ audio_url: mediaUrl }),
+  });
+
+  const t = await transRes.json();
+
+  await supabase.from("posts").update({ transcript: t.text }).eq("id", postId);
+
+  await fetch(process.env.APP_URL + "/api/summarize", {
+    method: "POST",
+    body: JSON.stringify({ postId, transcript: t.text }),
+  });
+
+  return Response.json({ ok: true });
+}

@@ -1,0 +1,17 @@
+import { supabase } from "../lib/supabase";
+import PostCard from "../components/PostCard";
+
+export default async function Home() {
+  const { data: posts } = await supabase
+    .from("posts")
+    .select("*, users(name, avatar_url)")
+    .eq("status", "verified")
+    .order("inserted_at", { ascending: false });
+
+  return (
+    <main className="p-6 max-w-xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">Verifierade guider</h1>
+      {posts?.map((p: any) => <PostCard key={p.id} post={p} />)}
+    </main>
+  );
+}

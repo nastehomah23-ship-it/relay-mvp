@@ -1,0 +1,25 @@
+import { supabase } from "../../../lib/supabase";
+
+export default async function PostPage({ params }: any) {
+  const { data: post } = await supabase
+    .from("posts")
+    .select("*")
+    .eq("id", params.id)
+    .single();
+
+  return (
+    <main className="p-6 max-w-xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">{post.title}</h1>
+
+      <video controls className="w-full rounded mb-4" src={post.media_url} />
+
+      <h2 className="font-bold mt-4 mb-2">Sammanfattning</h2>
+      <p className="whitespace-pre-wrap text-sm">{post.summary}</p>
+
+      <h2 className="font-bold mt-6 mb-2">Transkription</h2>
+      <p className="whitespace-pre-wrap text-sm text-gray-600">
+        {post.transcript}
+      </p>
+    </main>
+  );
+}
